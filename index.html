@@ -27,8 +27,8 @@ select{font:inherit;font-size:16px;padding:8px 10px;min-height:44px;border-radiu
 .leg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}
 .bar{width:150px;height:12px;border-radius:6px;background:linear-gradient(90deg,#67000d,#cb181d,#fb6a4a,#fcbba1)}
 </style>
-<header><div><h1>公館路306巷至228巷周邊倒垃圾地圖</h1><p class="sub">北投・奇岩一帶 15:00–22:00 垃圾車停留 5 分鐘以上的收運點，越近中心（星號）顏色越深紅，箭頭為車行方向</p></div>
-<div class="ctl"><label>時段 <select id="from"></select></label><label>到 <select id="to"></select></label>
+<header><div><h1>公館路306巷至228巷周邊倒垃圾地圖</h1><p class="sub" id="sub0">北投・奇岩一帶 16:00–22:00 垃圾車停留 5 分鐘以上的收運點，越近中心（星號）顏色越深紅，箭頭為車行方向</p><p id="now"></p></div>
+<div class="ctl"><label>時段 <select id="mode"></select></label>
 <label>範圍 <select id="rad"><option value="500">500 公尺</option><option value="1000">1 公里</option><option value="1500" selected>1.5 公里</option></select></label>
 <div class="leg"><span>點：近</span><span class="bar"></span><span>遠</span></div><div class="hl" id="hl"><span>標籤：</span></div></div></header>
 <style>
@@ -40,6 +40,10 @@ select{font:inherit;font-size:16px;padding:8px 10px;min-height:44px;border-radiu
 .hl{display:flex;flex-wrap:wrap;gap:3px;align-items:center;font-size:13px;color:var(--mut)}
 .hl .chip{box-shadow:none;font-size:12px;padding:0 5px}
 .tl::before{display:none}
+.tl.dim{opacity:.4}
+#now{margin:8px 0 0;font-weight:700;font-size:15px}
+#now b{color:#cb181d}
+tr.dim{opacity:.45}
 .arw{pointer-events:none}
 .school{background:#13242e;color:#fff;border-radius:6px;padding:2px 8px;font:700 13px/1.6 system-ui;white-space:nowrap;box-shadow:0 2px 6px #0004}
 .sch2{background:var(--card);color:var(--ink);border:1.5px solid #13242e;border-radius:6px;padding:0 6px;font:700 12px/1.6 system-ui;text-align:center}
@@ -75,9 +79,23 @@ document.getElementById('hl').insertAdjacentHTML('beforeend',[...new Set(P.filte
 const stops=[[0,'#67000d'],[.33,'#cb181d'],[.66,'#fb6a4a'],[1,'#fcbba1']];
 const mix=(a,b,t)=>{const x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16);const ch=s=>Math.round(((x>>s)&255)*(1-t)+((y>>s)&255)*t);return'rgb('+ch(16)+','+ch(8)+','+ch(0)+')'};
 const col=(m,R)=>{const t=Math.min(m/R,1);for(let i=1;i<stops.length;i++)if(t<=stops[i][0]){const[a,ca]=stops[i-1],[b,cb]=stops[i];return mix(ca,cb,(t-a)/(b-a))}return stops[3][1]};
-const fromS=document.getElementById('from'),toS=document.getElementById('to'),radS=document.getElementById('rad');
-for(let h=15;h<=22;h++){fromS.insertAdjacentHTML('beforeend',`<option value="${h}">${h}:00</option>`);toS.insertAdjacentHTML('beforeend',`<option value="${h}">${h}:00</option>`)}
-fromS.value=15;toS.value=22;
+const HRS=[...new Set(P.map(p=>+p.a.slice(0,2)))].sort((x,y)=>x-y);
+const modeS=document.getElementById('mode'),radS=document.getElementById('rad');
+modeS.innerHTML='<option value="auto">依現在時間</option>'+HRS.map(h=>`<option value="${h}">${h}點起</option>`).join('')+'<option value="all">全部顯示</option>';
+const WK='日一二三四五六';
+function tpe(){try{const o={};new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Taipei',hour:'numeric',minute:'numeric',weekday:'short',hourCycle:'h23'}).formatToParts(new Date()).forEach(x=>o[x.type]=x.value);return{h:+o.hour%24,m:+o.minute,d:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(o.weekday)}}catch(e){const n=new Date();return{h:n.getHours(),m:n.getMinutes(),d:n.getDay()}}}
+function focus(){
+  const v=modeS.value;
+  if(v==='all')return{fh:null,msg:'顯示全部時段'};
+  if(v!=='auto')return{fh:+v,msg:`<b>${v}點</b>的點正常顯示，之前的隱藏，之後的變暗`};
+  const n=tpe(),h=n.h,t=String(h).padStart(2,'0')+':'+String(n.m).padStart(2,'0');
+  let fh,day=n.d,msg;
+  if(h<HRS[0]){fh=HRS[0];msg=`台北時間 ${t}，收運還沒開始，下一個時段是 <b>${fh}點</b>`}
+  else if(h>HRS[HRS.length-1]){fh=HRS[0];day=(day+1)%7;msg=`台北時間 ${t}，今天收運已結束，以下為明天 <b>${fh}點</b>起的時段`}
+  else{fh=h;msg=`台北時間 ${t}，<b>${h}點</b>這一小時可以倒的點正常顯示；之前的已隱藏，之後的變暗`}
+  if(day===0||day===3)msg+=`（注意：週${WK[day]}不收一般垃圾）`;
+  return{fh,msg};
+}
 const map=L.map('map',{zoomControl:true,maxBoundsViscosity:0.8}).setView(S,16);
 const TB=L.latLngBounds([25.107984454913435,121.48956298828125],[25.1427982880029,121.5252685546875]);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
@@ -87,26 +105,30 @@ L.circle(S,{radius:500,color:'#13242e',weight:1,dashArray:'4 6',fill:false}).add
 L.circle(S,{radius:1000,color:'#13242e',weight:1,dashArray:'4 6',fill:false}).addTo(map);
 L.marker(S,{title:'中心點：公館路306巷與228巷之間',icon:L.divIcon({className:'',html:'<svg width="22" height="22" viewBox="0 0 24 24"><path d="M12 1.8l3 6.4 7 .8-5.2 4.8 1.5 6.9L12 17.2l-6.3 3.5 1.5-6.9L2 9l7-.8z" fill="#ffd23f" stroke="#13242e" stroke-width="1.6" stroke-linejoin="round"/></svg>',iconSize:[22,22],iconAnchor:[11,11]}),zIndexOffset:1000}).addTo(map);
 function draw(){
-  const f=+fromS.value*100,t=+toS.value*100,R=+radS.value;
-  const all=P.filter(p=>+p.a>=f&&+p.a<=t&&p.m<=R),sel=all.filter(p=>!p.k);
+  const R=+radS.value,{fh,msg}=focus();
+  document.getElementById('now').innerHTML=msg;
+  const hr=p=>+p.a.slice(0,2),f=fh==null?0:fh*100,t=2400,dim=p=>fh!=null&&hr(p)>fh;
+  const all=P.filter(p=>+p.a>=f&&p.m<=R),sel=all.filter(p=>!p.k);
   lines.clearLayers();dots.clearLayers();
-  PATHS.forEach(a=>{const q=a.filter(x=>x[2]>=f-15&&x[2]<=t+15);for(let i=1;i<q.length;i++){if(map.distance(q[i-1],q[i])<450)L.polyline([q[i-1].slice(0,2),q[i].slice(0,2)],{color:'#8a949a',weight:3,opacity:.4}).addTo(lines)}});
-  const grp={};all.forEach(p=>{const k=p.la.toFixed(4)+','+p.ln.toFixed(4);(grp[k]=grp[k]||[]).push(p)});
-  Object.values(grp).sort((a,b)=>b[0].m-a[0].m).forEach(a=>{a.sort((x,y)=>x.k-y.k||x.a-y.a);const p=a[0],pass=!!p.k,st=a.filter(x=>!x.k);
-    const c=col(p.m,R),sz=pass?.7:.85;
-    if(p.b!=null)L.marker([p.la,p.ln],{interactive:false,keyboard:false,icon:L.divIcon({className:'arw',iconSize:[56*sz,56*sz],iconAnchor:[28*sz,28*sz],html:`<svg width="${56*sz}" height="${56*sz}" viewBox="0 0 56 56" style="transform:rotate(${p.b}deg)"><path d="M28 17V4" stroke="#13242e" stroke-width="3" stroke-linecap="round"/><path d="M21 10L28 2L35 10" fill="none" stroke="#13242e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`})}).addTo(dots);
-    const mk=L.circleMarker([p.la,p.ln],{radius:pass?5:7,color:'#fff',weight:pass?1.5:2,fillColor:c,fillOpacity:pass?.85:1}).addTo(dots);
-    if(st.length)mk.bindTooltip(st.map(chip).join(''),{permanent:true,direction:'right',offset:[9,0],className:'tl'});
+  PATHS.forEach(a=>{const q=a.filter(x=>x[2]>=f-15&&x[2]<=t+15);for(let i=1;i<q.length;i++){if(map.distance(q[i-1],q[i])<450)L.polyline([q[i-1].slice(0,2),q[i].slice(0,2)],{color:'#8a949a',weight:3,opacity:fh!=null&&q[i][2]>=(fh+1)*100?.15:.45}).addTo(lines)}});
+  const grp={};all.forEach(p=>{const k=p.la.toFixed(4)+','+p.ln.toFixed(4)+(dim(p)?'d':'');(grp[k]=grp[k]||[]).push(p)});
+  Object.values(grp).sort((a,b)=>dim(b[0])-dim(a[0])||b[0].m-a[0].m).forEach(a=>{a.sort((x,y)=>x.k-y.k||x.a-y.a);const p=a[0],pass=!!p.k,st=a.filter(x=>!x.k);
+    const c=col(p.m,R),sz=pass?.7:.85,dm=dim(p),op=dm?.3:1;
+    if(p.b!=null)L.marker([p.la,p.ln],{interactive:false,keyboard:false,opacity:op,icon:L.divIcon({className:'arw',iconSize:[56*sz,56*sz],iconAnchor:[28*sz,28*sz],html:`<svg width="${56*sz}" height="${56*sz}" viewBox="0 0 56 56" style="transform:rotate(${p.b}deg)"><path d="M28 17V4" stroke="#13242e" stroke-width="3" stroke-linecap="round"/><path d="M21 10L28 2L35 10" fill="none" stroke="#13242e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`})}).addTo(dots);
+    const mk=L.circleMarker([p.la,p.ln],{radius:pass?5:7,color:'#fff',weight:pass?1.5:2,opacity:op,fillColor:c,fillOpacity:(pass?.85:1)*op}).addTo(dots);
+    if(st.length)mk.bindTooltip(st.map(chip).join(''),{permanent:true,direction:'right',offset:[9,0],className:dm?'tl dim':'tl'});
     mk.bindPopup(a.map(x=>`<b>${hm(x.a)}–${hm(x.e)}</b>（${x.k?'行經':'停 '+x.w+' 分鐘'}）<br>${esc(x.p)}<br>${esc(x.r)} ${esc(x.t)}（${esc(x.c)}）・${esc(x.v)}${x.z?'<br>此車次最後一站':''}`).join('<hr>')+`<br>距中心約 ${p.m} 公尺`);
   });
   labels();
-  document.getElementById('h2').textContent=`收運點（停留 5 分鐘以上，共 ${sel.length} 個，依距離排序）`;
-  document.getElementById('tb').innerHTML=sel.map(p=>`<tr><td class="tm" data-l="停留時段">${chip(p)}<br><small>${hm(p.a)}–${hm(p.e)}</small></td><td data-l="地點"><span class="dot" style="background:${col(p.m,R)}"></span>${esc(p.p)}</td><td class="n" data-l="距離">${p.m} 公尺</td><td data-l="路線">${esc(p.r)} ${esc(p.t)}</td><td data-l="里別">${esc(p.v)}</td></tr>`).join('')||'<tr><td colspan="5">這個時段與範圍內沒有停留 5 分鐘以上的收運點</td></tr>';
+  document.getElementById('h2').textContent=`收運點（停留 5 分鐘以上，共 ${sel.length} 個，依距離排序${fh!=null?'；變淡的是之後時段':''}）`;
+  document.getElementById('tb').innerHTML=sel.slice().sort((a,b)=>dim(a)-dim(b)||a.m-b.m).map(p=>`<tr class="${dim(p)?'dim':''}"><td class="tm" data-l="停留時段">${chip(p)}<br><small>${hm(p.a)}–${hm(p.e)}</small></td><td data-l="地點"><span class="dot" style="background:${col(p.m,R)}"></span>${esc(p.p)}</td><td class="n" data-l="距離">${p.m} 公尺</td><td data-l="路線">${esc(p.r)} ${esc(p.t)}</td><td data-l="里別">${esc(p.v)}</td></tr>`).join('')||'<tr><td colspan="5">這個時段與範圍內沒有停留 5 分鐘以上的收運點</td></tr>';
 }
 function labels(){const z=map.getZoom();dots.eachLayer(l=>{if(!l.getTooltip)return;const tt=l.getTooltip();if(!tt)return;if(z>=15)l.openTooltip();else l.closeTooltip()})}
 map.on('zoomend',labels);
-[fromS,toS,radS].forEach(e=>e.addEventListener('change',()=>{if(+fromS.value>+toS.value)toS.value=fromS.value;draw()}));
+[modeS,radS].forEach(e=>e.addEventListener('change',draw));
 draw();
+let lastH=tpe().h;
+setInterval(()=>{const h=tpe().h;if(modeS.value==='auto'){if(h!==lastH){lastH=h;draw()}else document.getElementById('now').innerHTML=focus().msg}},30000);
 }
 </script>
 </body></html>
